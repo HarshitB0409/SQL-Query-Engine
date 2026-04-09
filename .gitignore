@@ -1,0 +1,73 @@
+# ------------------------------
+# Python
+# ------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+venv/
+.env/
+.env.*
+.venv/
+
+# ------------------------------
+# Jupyter / IPython
+# ------------------------------
+.ipynb_checkpoints/
+
+# ------------------------------
+# VS Code / IDE
+# ------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ------------------------------
+# OS files
+# ------------------------------
+.DS_Store
+Thumbs.db
+
+# ------------------------------
+# Logs & temp files
+# ------------------------------
+*.log
+*.tmp
+*.out
+
+# ------------------------------
+# Build / distribution
+# ------------------------------
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# ------------------------------
+# Benchmark outputs (optional)
+# ------------------------------
+mini_sql_engine/benchmark/results.csv
+
+# ------------------------------
+# Generated data (optional)
+# ------------------------------
+mini_sql_engine/data/*.csv
+
+# BUT keep sample data if needed
+!mini_sql_engine/data/sample.csv
+
+# ------------------------------
+# Cache / coverage
+# ------------------------------
+.cache/
+.coverage
+htmlcov/
+
+# ------------------------------
+# Misc
+# ------------------------------
+*.bak
+*.pickle
+*.pkl
