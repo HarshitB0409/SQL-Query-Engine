@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from typing import Any, Dict, Iterable, List
+from typing import Any, Dict, List
 
 import numpy as np
 
@@ -128,11 +128,10 @@ def filter_columns(columns: Dict[str, np.ndarray], predicates: List[List[Any]]) 
         return columns
 
     mask = np.ones(len(next(iter(columns.values()))), dtype=bool)
-    sample = {key: value for key, value in columns.items()}
 
     for left, op, right in predicates:
-        left_values = sample[left] if isinstance(left, str) and left in sample else np.full(mask.shape, left)
-        right_values = sample[right] if isinstance(right, str) and right in sample else np.full(mask.shape, right)
+        left_values = columns[left] if isinstance(left, str) and left in columns else left
+        right_values = columns[right] if isinstance(right, str) and right in columns else right
         current_mask = _vector_compare(left_values, op, right_values)
         mask &= current_mask
 
@@ -143,14 +142,7 @@ def project_columns(columns: Dict[str, np.ndarray], select_list: List[str]) -> D
     if select_list == ["*"]:
         return columns
 
-    projected: Dict[str, np.ndarray] = {}
-    for expression in select_list:
-        aggregate = parse_aggregate_expression(expression)
-        if aggregate:
-            projected[expression] = columns[expression]
-        else:
-            projected[expression] = columns[expression]
-    return projected
+    return {expression: columns[expression] for expression in select_list}
 
 
 def aggregate_columns(
@@ -208,3 +200,90 @@ def _vector_compare(left: np.ndarray, operator: str, right: np.ndarray) -> np.nd
     if operator == "<=":
         return left <= right
     raise ValueError(f"Unsupported operator: {operator}")
+
+
+def hash_join_rows(
+    left_rows: List[Dict[str, Any]], right_rows: List[Dict[str, Any]], condition: List[Any]
+) -> List[Dict[str, Any]]:
+    left_key, operator, right_key = condition
+    if operator != "=":
+        raise ValueError("Only equality inner joins are supported in execution")
+
+    build_rows = left_rows
+    build_key = left_key
+    probe_rows = right_rows
+    probe_key = right_key
+    build_left = True
+    if len(right_rows) < len(left_rows):
+        build_rows = right_rows
+        build_key = right_key
+        probe_rows = left_rows
+        probe_key = left_key
+        build_left = False
+
+    hash_table: Dict[Any, List[Dict[str, Any]]] = defaultdict(list)
+    for row in build_rows:
+        hash_table[row[build_key]].append(row)
+
+    joined_rows: List[Dict[str, Any]] = []
+    for row in probe_rows:
+        matches = hash_table.get(row[probe_key], [])
+        for matched in matches:
+            joined_rows.append({**matched, **row} if build_left else {**row, **matched})
+    return joined_rows
+
+
+def hash_join_columns(
+    left_columns: Dict[str, np.ndarray], right_columns: Dict[str, np.ndarray], condition: List[Any]
+) -> Dict[str, np.ndarray]:
+    left_key, operator, right_key = condition
+    if operator != "=":
+        raise ValueError("Only equality inner joins are supported in execution")
+
+    if not left_columns or not right_columns:
+        return {}
+
+    left_size = len(left_columns[left_key])
+    right_size = len(right_columns[right_key])
+    build_columns = left_columns
+    build_key = left_key
+    probe_columns = right_columns
+    probe_key = right_key
+    build_left = True
+    if right_size < left_size:
+        build_columns = right_columns
+        build_key = right_key
+        probe_columns = left_columns
+        probe_key = left_key
+        build_left = False
+
+    hash_table: Dict[Any, List[int]] = defaultdict(list)
+    for index, value in enumerate(build_columns[build_key]):
+        key = value.item() if hasattr(value, "item") else value
+        hash_table[key].append(index)
+
+    probe_indices: List[int] = []
+    build_indices: List[int] = []
+    for probe_index, value in enumerate(probe_columns[probe_key]):
+        key = value.item() if hasattr(value, "item") else value
+        matches = hash_table.get(key, [])
+        if not matches:
+            continue
+        probe_indices.extend([probe_index] * len(matches))
+        build_indices.extend(matches)
+
+    if not build_indices:
+        combined = {**left_columns, **right_columns}
+        return {key: values[:0] for key, values in combined.items()}
+
+    build_take = np.asarray(build_indices, dtype=np.int64)
+    probe_take = np.asarray(probe_indices, dtype=np.int64)
+    if build_left:
+        return {
+            **{key: values[build_take] for key, values in build_columns.items()},
+            **{key: values[probe_take] for key, values in probe_columns.items()},
+        }
+    return {
+        **{key: values[probe_take] for key, values in probe_columns.items()},
+        **{key: values[build_take] for key, values in build_columns.items()},
+    }
